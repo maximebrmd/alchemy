@@ -23,6 +23,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import { E2BUnexpectedResponse, TemplateBuildFailed } from "../Errors.ts";
+import { shellCommand } from "./Shell.ts";
 import { tarGzip } from "./Tar.ts";
 
 /** Credentials for a private base image. Passed to E2B's builder for the pull only. */
@@ -73,6 +74,12 @@ export interface TemplateSteps {
   readonly startCmd?: string;
   /** Command that exits 0 once `startCmd` is ready; the snapshot is taken then. */
   readonly readyCmd?: string;
+  /**
+   * Environment set only on `startCmd`'s process, passed on its command
+   * line. E2B expands `$VAR` in `ENV` step values with no escape, so a
+   * program's env goes here to reach it unchanged.
+   */
+  readonly startEnv?: Readonly<Record<string, string>>;
 }
 
 /** Where a build's template lives and how big its sandboxes are. */
@@ -217,7 +224,20 @@ export const planTemplateBuild = (spec: TemplateBuildSpec, lowered?: LoweredSour
       fromTemplate !== undefined
         ? undefined
         : (lowered?.fromImage ?? spec.image ?? DEFAULT_BASE_IMAGE);
-    const startCmd = spec.startCmd ?? lowered?.startCmd;
+    const baseStartCmd = spec.startCmd ?? lowered?.startCmd;
+    const startEnv = Object.entries(spec.startEnv ?? {});
+    // `env` takes the values single-quoted, which keeps `$` literal; the
+    // command runs under `sh -c`, so a compound `startCmd` still works.
+    const startCmd =
+      baseStartCmd === undefined || startEnv.length === 0
+        ? baseStartCmd
+        : shellCommand([
+            "env",
+            ...startEnv.map(([key, value]) => `${key}=${value}`),
+            "/bin/sh",
+            "-c",
+            baseStartCmd,
+          ]);
 
     const hash = sha256(
       JSON.stringify({

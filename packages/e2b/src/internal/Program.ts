@@ -11,7 +11,7 @@
 import { envStrings } from "alchemy/RuntimeContext";
 import { Stack } from "alchemy/Stack";
 import * as Effect from "effect/Effect";
-import { shellCommand } from "./TemplatePlan.ts";
+import { shellCommand } from "./Shell.ts";
 
 /** The port a template's program serves on unless `port` says otherwise. */
 export const DEFAULT_PORT = 3000;

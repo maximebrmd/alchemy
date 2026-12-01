@@ -94,12 +94,14 @@ export interface TemplateProps extends Omit<TemplateSteps, "env">, PlatformProps
    */
   build?: Bundle.BundleConfig & Pick<DockerfileBuild, "args">;
   /**
-   * Environment variables for the template. With a program, also the
-   * program's environment, after the values its bindings set.
+   * Environment variables. With a program, they are the program's own
+   * environment, after the values its bindings set: they are passed to the
+   * program when it starts, exactly as given, and commands run in the
+   * sandbox don't see them. Without a program, they are written into the
+   * template for every process; E2B expands `$VAR` in those values.
    *
-   * Values are written into the template, so every sandbox created from it
-   * can read them. A `Redacted` value is not exposed in Alchemy's state or
-   * logs, but code inside the sandbox can read it.
+   * A `Redacted` value is not exposed in Alchemy's state or logs, but code
+   * inside the sandbox can read it.
    */
   env?: Record<string, any>;
   /**
@@ -488,10 +490,17 @@ const planOf = Effect.fn(function* (
     ...steps,
     ...(lowered === undefined && image !== undefined ? { image } : {}),
     name,
-    env:
-      main === undefined
-        ? yield* plainEnv(env)
-        : yield* programEnv(programPort, { ...mountEnv(capabilities), ...boundEnv(bindings) }, env),
+    // A program's env rides on its start command: E2B expands `$` in `ENV`
+    // step values, and the program is the only process that reads it.
+    ...(main === undefined
+      ? { env: yield* plainEnv(env) }
+      : {
+          startEnv: yield* programEnv(
+            programPort,
+            { ...mountEnv(capabilities), ...boundEnv(bindings) },
+            env,
+          ),
+        }),
     ...(main !== undefined
       ? { readyCmd: steps.readyCmd ?? programReadyCmd(programPort, runtime.command) }
       : {}),
